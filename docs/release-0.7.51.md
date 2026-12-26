@@ -14,6 +14,8 @@ dsh plugin --profile desktop add https://github.com/MingoYung/dsh-building-loop/
 
 安装包共 59 个文件、648,581 字节。SHA-256 为 `ffa710893b7dc4c92c493b88eacbc919f434dd84ead7f3ebab099f1578fcc38b`。
 
+两个版本的 Windows DSH 都已用上方公开链接在全新环境中安装，插件已注册，59 个文件逐一核对一致。[市场更新申请 #26732](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/26732) 只更新原条目的安装包地址。
+
 ## 兼容性
 
 | Windows x64 实测宿主 | 旧版故障 | 本版处理 |

@@ -4,7 +4,7 @@
 
 ## 当前处理清单
 
-2026-12-26 · 0.7.51 完成 NEXT 2.0.29 与 Desktop 2.0.30-beta.1 的兼容验收。旧版首条消息失败和预设组件缺失已复现并修复。保留权限、来源核验和双审要求。[安装与回退](release-0.7.51.md) · [验收记录](../experiments/observations-0.7.51-dsh-next.json)
+2026-12-26 · 0.7.51 完成 NEXT 2.0.29 与 Desktop 2.0.30-beta.1 的兼容验收。旧版首条消息失败和预设组件缺失已复现并修复。保留权限、来源核验和双审要求。新包已发布并通过双宿主在线安装，正式桌面配置已升级并保留 0.7.50 回退包。[市场更新申请 #26732](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/26732)。[安装与回退](release-0.7.51.md) · [验收记录](../experiments/observations-0.7.51-dsh-next.json)
 
 2026-11-20 · 正式线 0.7.50 完成 DSH NEXT 2.0.24 兼容验收，公开安装包采用运行所需文件。历史能力测试继续按各自版本查阅。[更新说明与安装](release-0.7.50.md) · [验收证据](../experiments/observations-0.7.50-dsh-next.json)
 
