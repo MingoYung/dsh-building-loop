@@ -2,7 +2,7 @@
 
 **一句话交代目标，后续按项目推进。** Building-loop 是 DeepSeek Harness（DSH）的长任务模式。你告诉它要交付什么、哪些业务边界不能动。Building-loop 按当前会话判断该直接回答、澄清还是开工；确认后自动建档、分工、核验和记账。需求变了更新目标，新会话接手时可以顺着项目文件找到现状和证据。
 
-**当前稳定版：0.7.50** · [下载验收包](https://github.com/MingoYung/dsh-building-loop/blob/main/docs/release-0.7.50.md#安装包) · [本版兼容与验收](docs/release-0.7.50.md) · [安装](#安装) · [实测与复算](experiments/README.md)
+**当前稳定版：0.7.51** · [下载验收包](https://github.com/MingoYung/dsh-building-loop/blob/main/docs/release-0.7.51.md#安装包) · [本版兼容与验收](docs/release-0.7.51.md) · [安装](#安装) · [实测与复算](experiments/README.md)
 
 ## 发布规划器遇到需求变更，32 项新样例全部通过
 
@@ -72,9 +72,9 @@ G4 要在已有发布规划器上改批量回退，保住原有接口、依赖�
 
 ## 安装
 
-0.7.50 适配 Windows DSH NEXT `2.0.24-next`，内置 DeepSeek Harness `0.2.2-rc.5`。Desktop 和 Web 的插件安装入口各自管理对应的 Profile。
+0.7.51 适配 Windows DSH NEXT `2.0.29-next` 和 DSH Desktop Beta `2.0.30-beta.1`，分别对应 DeepSeek Harness `0.3.0-rc.3` 和 `0.4.0-alpha.1`。Desktop 和 Web 的插件安装入口各自管理对应的 Profile。
 
-- Windows Desktop 可从侧栏「插件」打开「添加插件」，选择从 [0.7.50 下载页](https://github.com/MingoYung/dsh-building-loop/blob/main/docs/release-0.7.50.md#安装包) 下载的 `.tgz` 安装包，或选择仓库来源。
+- Windows Desktop 可从侧栏「插件」打开「添加插件」，选择从 [0.7.51 下载页](https://github.com/MingoYung/dsh-building-loop/blob/main/docs/release-0.7.51.md#安装包) 下载的 `.tgz` 安装包，或选择仓库来源。
 - 命令行管理 Desktop 时，先启动应用初始化目标 Profile，再使用 DSH NEXT 打开的内置终端和它自带的 `dsh`。安装后重新打开应用并核对模式。Windows 系统终端里的 npm 版 `dsh` 只用于它自己管理的 Profile。
 
 ```powershell

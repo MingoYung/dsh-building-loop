@@ -507,6 +507,35 @@ export function apply(ctx, config = {}) {
   const reproductions = new WeakSet();
   fs.mkdirSync(stateHome, { recursive: true });
   const restrictedAgents = new WeakSet();
+  // DSH 0.3 removed the registration-time "when" option. Keep the same
+  // predicates for older hosts and for the preset's scoped root on newer ones.
+  const scoped = typeof ctx.tools.getAll === "function" && typeof ctx.tools.setRoot === "function";
+  const definitions = new Map();
+
+  function publish(tool, options) {
+    if (scoped) definitions.set(tool.name, { tool, when: options.when });
+    ctx.tools.register(tool, scoped ? undefined : options);
+  }
+
+  // ToolStep.capture runs BEFORE agent/pre-step, including on the first user
+  // message and the first step after approval. Never reuse an earlier role.
+  // Registry reads must be side-effect free and cannot call ctx.tools again.
+  function admitted(agent) {
+    if (agent === undefined) return tool => definitions.get(tool.name)?.tool === tool;
+    if (!agent?.session || ctx.agents.get(agent.id) !== agent) return () => false;
+    let frame;
+    try { frame = scope(agent, { inspection: true }); }
+    catch (error) {
+      if (!mayChat(agent, error) || error instanceof ProjectAuthorityUnavailable ||
+          !ctx.sessionQuery?.observeSession || startedConversationProject(hostHome, agent.id)) return () => false;
+      return tool => tool === definitions.get(START)?.tool;
+    }
+    return tool => {
+      const row = definitions.get(tool.name);
+      return row?.tool === tool && tool.name !== START && row.when({ agent, frame });
+    };
+  }
+
   const automaticWrites = new Map();
   const warnCleanup = error => ctx.logger.warn("building-loop 宿主账本清理未完成 " + error.message);
 
@@ -516,7 +545,7 @@ export function apply(ctx, config = {}) {
   function restrictVisible(agent) {
     if (!agent?.ctx?.tools || restrictedAgents.has(agent)) return;
     if (ctx.agents.get(agent.id) !== agent) throw new Error("只接受当前 DSH 会话的调用");
-    const names = agent.ctx.tools.view(agent).restrictableNames;
+    const names = scoped ? definitions.keys() : agent.ctx.tools.view(agent).restrictableNames;
     agent.ctx.tools.restrict({ allow: [...names].filter(name => PROJECT_TOOLS.includes(name)) });
     restrictedAgents.add(agent);
   }
@@ -532,13 +561,11 @@ export function apply(ctx, config = {}) {
 
   /** Registration admission is recalculated each step; it never grants file rights. */
   function visible(roles, eligible = () => true) {
-    return ({ agent }) => {
+    return ({ agent, frame: inspected }) => {
       try {
-        // DSH snapshots tool schemas before evaluating runtime-context text.
-        // Admission runs earlier, so restrict here even on a fresh child's first
-        // request; the later context/pre-step calls remain idempotent fallbacks.
-        restrictVisible(agent);
-        const frame = scope(agent, { inspection: true });
+        // Legacy admission can run before the first pre-step callback.
+        if (!inspected) restrictVisible(agent);
+        const frame = inspected ?? scope(agent, { inspection: true });
         return roles.includes(frame.role) && eligible(frame);
       } catch { return false; }
     };
@@ -1022,7 +1049,7 @@ export function apply(ctx, config = {}) {
       }
       return execute(args, exec);
     };
-    ctx.tools.register(toolDefinition, options);
+    publish(toolDefinition, options);
   }
 
   /** 同阶段重试沿用改前备份，跨阶段建立新的改前边界。 */
@@ -2296,6 +2323,24 @@ export function apply(ctx, config = {}) {
         threshold:prepared.threshold,reason:"cache-read-threshold"}}:{}) };
   }
 
+  // DSH accepts the child input and appends the parent's catalog entry to two
+  // different logs. A visible inbox alone does not establish durable lineage.
+  // Flush the creator first, then the initial assignment, before returning.
+  async function persistActivation(parent, childId) {
+    const sessions = parent.ctx?.sessions;
+    if (typeof sessions?.flush !== "function") return;
+    for (const agent of [parent, ctx.agents.get(childId)]) {
+      if (!agent) continue; // DSH flushes a child it has already released.
+      try {
+        if (await sessions.flush(agent.session) === false) throw new Error("宿主未启用会话持久化");
+      } catch (error) {
+        // A successful spawn cannot be rolled back or resent on an I/O error.
+        ctx.logger.warn("building-loop 已派发，宿主未确认写入，重启前请核对原会话：" + error.message);
+        return;
+      }
+    }
+  }
+
   async function deliverStage(agent, unit, childId, next, reuse, handoff, signal) {
     const content = [{ type: "text", text: next.brief }];
     if (handoff) content.push({ type: "text", text: handoffMarker(handoff) });
@@ -2311,6 +2356,7 @@ export function apply(ctx, config = {}) {
         provider: "spawn", childId, label: unit + " " + next.phase, delivery: "parent", signal,
         ...request, request,
       });
+      await persistActivation(agent, childId);
     }
   }
 
@@ -3481,20 +3527,24 @@ export function apply(ctx, config = {}) {
     catch (error) {
       if (!mayChat(agent, error) || !tools) throw error;
       // DSH's inherited-tool restriction does not cover agent-local registrations.
-      const visible = tools.view(agent).visible;
-      if ([...visible.keys()].some(name => !PROJECT_TOOLS.includes(name))) throw error;
+      const names = scoped ? tools.getAll(agent).map(tool => tool.name) : [...tools.view(agent).visible.keys()];
+      if (names.some(name => !PROJECT_TOOLS.includes(name))) throw error;
       if (!(error instanceof ProjectAuthorityUnavailable)) anchor = START;
     }
     const decision = await next();
     if (decision.kind !== "enter") return decision;
     const history = agent.session.toolHistory?.();
     let startsSeries = false;
-    if (anchor && history?.tools && tools?.resolve && !history.tools.some(tool => tool.name === anchor && !tool.deferLoading)) {
-      // The native registry view includes disabled registrations. Resolve real
-      // step admission before rebasing, and leave stable catalogs on the same series.
-      const admitted = await tools.resolve(request);
-      try { startsSeries = needsImmediateProjectTools([...admitted.view(agent).keys()], history); }
-      finally { admitted.dispose(); }
+    if (anchor && history?.tools && !history.tools.some(tool => tool.name === anchor && !tool.deferLoading)) {
+      // Modern roots return only admitted tools. Legacy views include disabled
+      // registrations, so resolve and dispose their per-request snapshot.
+      if (scoped) {
+        startsSeries = needsImmediateProjectTools(tools.getAll(agent).map(tool => tool.name), history);
+      } else if (tools?.resolve) {
+        const admitted = await tools.resolve(request);
+        try { startsSeries = needsImmediateProjectTools([...admitted.view(agent).keys()], history); }
+        finally { admitted.dispose(); }
+      }
     }
     return { ...decision, ...(startsSeries ? { startsRequestSeries: true } : {}),
       messages: decision.messages.filter(message => message.source?.kind !== "agent-instructions") };
@@ -3552,7 +3602,7 @@ export function apply(ctx, config = {}) {
     return recordAutomatic(agent,frame=>captureInterruption(frame,intent),"子会话中断");
   });
 
-  ctx.tools.register(tool(START, "根据当前会话提出一个可验收的项目或调研计划。只记录提议；开工由宿主核对实际用户确认。", ["propose"], {
+  publish(tool(START, "根据当前会话提出一个可验收的项目或调研计划。只记录提议；开工由宿主核对实际用户确认。", ["propose"], {
     goal: { ...string, maxLength: 1200, description: "从本会话提炼出的实际任务目标" },
     deliverable: { ...string, maxLength: 1600, description: "交付物与完成条件" },
     scope: { ...string, maxLength: 1600, description: "已明确的工作范围、限制与待取证材料" },
@@ -3678,6 +3728,28 @@ export function apply(ctx, config = {}) {
     quality: { type: "object", properties: qualityFields, required: qualityNames, additionalProperties: false },
     outcomes: deliveryOutcomeSchema,
   }, workflow), {when:visible(["coordinator","executor","reviewer","auditor","diagnostician"], frame => !codeReviewRole(frame))});
+
+  if (scoped) {
+    // restrict() masks inherited tools only. Desktop also registers agent-local
+    // tools. At this preset's root intersect DSH's own effective permissions
+    // with our exact definitions, so a local tool cannot shadow an allowed name.
+    let source;
+    ctx.tools.setRoot({
+      include(entries) {
+        if (source) throw new Error("Building-loop 的工具根注册表只接受当前宿主");
+        source = entries;
+        return () => { source = undefined; };
+      },
+      register() { throw new Error("请通过宿主注册工具"); },
+      get(name, agent) {
+        const tool = source?.get(name, agent);
+        return tool && admitted(agent)(tool) ? tool : undefined;
+      },
+      getAll(agent) {
+        return source?.getAll(agent).filter(admitted(agent)) ?? [];
+      },
+    });
+  }
 
   ctx.systemPrompt.context({
     name: "building-loop.phase", order: 130, required: true, interpolate: false,

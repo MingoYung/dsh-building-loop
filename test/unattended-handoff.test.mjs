@@ -26,7 +26,7 @@ const finding = { kind: "direct", status: "unsupported", sourceRelation: "insuff
   finding: { kind: "missing-evidence", quote: unsupported, fix: "删除未经验证的生产结果。" } };
 
 /** Mount the real tool and event handlers around local stand-ins for DSH sessions. */
-function nativeHost(root, { store = new Map(), acceptMessage, deliveryBoundary, afterObservation } = {}) {
+function nativeHost(root, { store = new Map(), acceptMessage, deliveryBoundary, afterObservation, flush } = {}) {
   const listeners = new Map();
   const tools = new Map();
   const live = new Map();
@@ -45,7 +45,7 @@ function nativeHost(root, { store = new Map(), acceptMessage, deliveryBoundary, 
     const agent = { id, session, whenIdle: () => idlePromise,
       get status() { return settle ? "running" : "idle"; },
       inbox: { get hasPending() { return pending; } },
-      model: { current: () => null }, ctx: { tools: {
+      model: { current: () => null }, ctx: { sessions: { flush }, tools: {
         view: () => ({ visible: tools, restrictableNames: new Set(tools.keys()) }), restrict: () => {},
       } },
       setRunning(value) {
@@ -243,6 +243,37 @@ function storedUnit(root) {
 function regression(name, run) {
   if (process.env.DSH_BUILDING_LOOP_HANDOFF_WORKER !== "1") test(name, run);
 }
+
+regression("dispatch waits for the host to persist the creator catalog before flushing the child", () => fixture(async (root, write) => {
+  configure(root, write);
+  const order = [];
+  let release;
+  const hold = new Promise(resolve => { release = resolve; });
+  const host = nativeHost(root, { flush: async session => {
+    order.push(session.id);
+    if (session.id === owner) await hold;
+    return true;
+  } });
+  let done = false;
+  const pending = host.flow(owner, "advance").then(value => { done = true; return value; });
+  await waitFor(() => order.length, 1, () => "no parent flush");
+  assert.equal(done, false);
+  assert.deepEqual(order, [owner]);
+  release();
+  const result = await pending;
+  assert.deepEqual(order, [owner, result.childId]);
+  assert.equal(host.deliveries.length, 1);
+}));
+
+regression("a storage error after acceptance cannot rewind or duplicate an active child", () => fixture(async (root, write) => {
+  configure(root, write);
+  const host = nativeHost(root, { flush: async () => { throw new Error("synthetic storage failure"); } });
+  const result = await host.flow(owner, "advance");
+  assert.equal(storedUnit(root).actor, result.childId);
+  assert.equal(host.deliveries.length, 1);
+  assert.ok(host.warnings.some(message => message.includes("synthetic storage failure")));
+  assert.equal((await host.flow(result.childId, "prepare")).phase, "intake");
+}));
 
 regression("host dispatches a stalled first review only after both actors settle", () => fixture(async (root, write) => {
   configure(root, write);
